@@ -13,9 +13,17 @@ if [ -n "$token" ]; then
   auth=(-H "Authorization: token $token")
 fi
 
-# Fetch all tags and filter out pre-releases unless ASDF_DOTENV_INCLUDE_PRERELEASE is set
+filter='.[] | select(.prerelease == false) | .tag_name'
 if [ "${ASDF_DOTENV_INCLUDE_PRERELEASE}" = "true" ]; then
-  curl -s "${auth[@]}" "$releases_url" | grep -oE 'tag_name": "v[^"]+' | sed 's/tag_name": "v//' | sort -V
-else
-  curl -s "${auth[@]}" "$releases_url" | jq -r '.[] | select(.prerelease == false) | .tag_name' | sed 's/^v//' | sort -V
+  filter='.[] | .tag_name'
 fi
+
+page=1
+while :; do
+  body=$(curl -fsS "${auth[@]}" "${releases_url}?per_page=100&page=${page}")
+  count=$(jq 'length' <<<"$body")
+  [ "$count" -gt 0 ] || break
+  jq -r "$filter" <<<"$body"
+  [ "$count" -eq 100 ] || break
+  page=$((page + 1))
+done | sed 's/^v//' | sort -V
